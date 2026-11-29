@@ -214,7 +214,7 @@ export default function Dashboard() {
       setRecommendationsError("");
 
       const response = await api.get<RecommendationResponse>(
-        `/api/recommendations/${encodeURIComponent(String(id))}`
+        `/api/recommendations/${encodeURIComponent(String(id))}?top_k=10`
       );
 
       // Keep the displayed candidate in sync with the API response.
@@ -698,7 +698,7 @@ export default function Dashboard() {
               </div>
 
               <button
-                onClick={fetchRecommendations}
+                onClick={() => void fetchRecommendations()}
                 disabled={recommendationsLoading}
                 className="flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-60"
               >
@@ -757,7 +757,7 @@ export default function Dashboard() {
                   {recommendationsError}
                 </p>
                 <button
-                  onClick={fetchRecommendations}
+                  onClick={() => void fetchRecommendations()}
                   className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
                 >
                   Try Again
