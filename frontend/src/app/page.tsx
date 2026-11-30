@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -99,6 +98,34 @@ type ChatMessage = {
   content: string;
 };
 
+/* Skill gap analysis API response types */
+
+type MissingSkill = {
+  skill: string;
+  demand_count: number;
+  priority: "High" | "Medium" | "Low";
+};
+
+type JobSkillAnalysis = {
+  job_id: string;
+  title: string;
+  company: string;
+  matched_skills: string[];
+  missing_skills: string[];
+  skill_coverage_percentage: number;
+};
+
+type SkillGapResponse = {
+  candidate_id: number;
+  candidate_name: string;
+  jobs_analyzed: number;
+  candidate_skills: string[];
+  existing_skills: string[];
+  overall_skill_coverage_percentage: number;
+  missing_skills: MissingSkill[];
+  job_wise_analysis: JobSkillAnalysis[];
+};
+
 export default function Dashboard() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,7 +137,8 @@ export default function Dashboard() {
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeUploading, setResumeUploading] = useState(false);
   const [resumeError, setResumeError] = useState("");
-  const [resumeResult, setResumeResult] = useState<ResumeUploadResponse | null>(null);
+  const [resumeResult, setResumeResult] =
+    useState<ResumeUploadResponse | null>(null);
 
   // AI recruitment agent chat
   const [chatInput, setChatInput] = useState("");
@@ -121,13 +149,16 @@ export default function Dashboard() {
   const [chatHydrated, setChatHydrated] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Restore the chat transcript and conversation ID after a page reload.
+  // Restore chat transcript and conversation ID after page reload.
   useEffect(() => {
     try {
-      const savedConversationId = localStorage.getItem("jobpilot_conversation_id");
+      const savedConversationId = localStorage.getItem(
+        "jobpilot_conversation_id"
+      );
       const savedMessages = localStorage.getItem("jobpilot_chat_messages");
 
       if (savedConversationId) setConversationId(savedConversationId);
+
       if (savedMessages) {
         const parsedMessages = JSON.parse(savedMessages) as ChatMessage[];
         if (Array.isArray(parsedMessages)) setChatMessages(parsedMessages);
@@ -139,12 +170,15 @@ export default function Dashboard() {
     }
   }, []);
 
-  // Keep the newest message visible as the conversation grows.
+  // Keep newest message visible.
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    chatEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "end",
+    });
   }, [chatMessages, chatLoading]);
 
-  // Start a fresh conversation without deleting the backend's older checkpoint.
+  // Start a fresh conversation.
   const startNewConversation = () => {
     const nextId = `dashboard-${Date.now()}`;
     setConversationId(nextId);
@@ -153,13 +187,16 @@ export default function Dashboard() {
     setChatError("");
   };
 
-  // Save chat messages locally so the visible transcript survives reloads.
+  // Save chat messages locally.
   useEffect(() => {
     if (!chatHydrated) return;
 
     try {
       localStorage.setItem("jobpilot_conversation_id", conversationId);
-      localStorage.setItem("jobpilot_chat_messages", JSON.stringify(chatMessages));
+      localStorage.setItem(
+        "jobpilot_chat_messages",
+        JSON.stringify(chatMessages)
+      );
     } catch (storageError) {
       console.error("Could not save chat:", storageError);
     }
@@ -167,44 +204,63 @@ export default function Dashboard() {
 
   const sendChatMessage = async () => {
     const message = chatInput.trim();
+
     if (!message || chatLoading) return;
 
-    setChatMessages((previous) => [...previous, { role: "user", content: message }]);
+    setChatMessages((previous) => [
+      ...previous,
+      { role: "user", content: message },
+    ]);
+
     setChatInput("");
     setChatLoading(true);
     setChatError("");
 
     try {
-      const response = await api.post<AgentChatResponse>("/api/agent/chat", {
-        candidate_id: candidateId,
-        conversation_id: conversationId,
-        message,
-      });
+      const response = await api.post<AgentChatResponse>(
+        "/api/agent/chat",
+        {
+          candidate_id: candidateId,
+          conversation_id: conversationId,
+          message,
+        }
+      );
 
       setChatMessages((previous) => [
         ...previous,
-        { role: "assistant", content: response.data.assistant_response },
+        {
+          role: "assistant",
+          content: response.data.assistant_response,
+        },
       ]);
     } catch (err) {
       console.error("AI agent chat failed:", err);
-      setChatError("Unable to get a response from the AI agent. Check that the backend and Ollama are running.");
+      setChatError(
+        "Unable to get a response from the AI agent. Check that the backend and Ollama are running."
+      );
     } finally {
       setChatLoading(false);
     }
   };
 
-  // Personalized recommendation state (candidate ID 1)
+  // Personalized recommendation state.
   const [recommendationData, setRecommendationData] =
     useState<RecommendationResponse | null>(null);
   const [recommendationsLoading, setRecommendationsLoading] = useState(true);
   const [recommendationsError, setRecommendationsError] = useState("");
 
+  // Skill gap analysis state.
+  const [skillGapData, setSkillGapData] =
+    useState<SkillGapResponse | null>(null);
+  const [skillGapLoading, setSkillGapLoading] = useState(false);
+  const [skillGapError, setSkillGapError] = useState("");
+
   const fetchRecommendations = async (id: number = candidateId) => {
-    // FastAPI validates this path parameter as an integer. Guard against
-    // undefined, NaN, zero, or accidentally stored non-numeric values.
     if (!Number.isInteger(id) || id <= 0) {
       setRecommendationData(null);
-      setRecommendationsError(`Invalid candidate ID: ${String(id)}. Upload a resume or select a valid candidate ID.`);
+      setRecommendationsError(
+        `Invalid candidate ID: ${String(id)}. Upload a resume or select a valid candidate ID.`
+      );
       setRecommendationsLoading(false);
       return;
     }
@@ -217,7 +273,6 @@ export default function Dashboard() {
         `/api/recommendations/${encodeURIComponent(String(id))}?top_k=10`
       );
 
-      // Keep the displayed candidate in sync with the API response.
       if (response.data.candidate_id !== id) {
         console.warn(
           `Requested recommendations for candidate ${id}, but API returned candidate ${response.data.candidate_id}.`
@@ -233,13 +288,17 @@ export default function Dashboard() {
           data?: { detail?: unknown; message?: string };
         };
       };
+
       const status = apiError.response?.status;
       const detail = apiError.response?.data?.detail;
+
       const detailText = detail
         ? typeof detail === "string"
           ? detail
           : JSON.stringify(detail)
-        : apiError.response?.data?.message || apiError.message || "Unknown error";
+        : apiError.response?.data?.message ||
+          apiError.message ||
+          "Unknown error";
 
       console.error("Error fetching recommendations:", {
         candidateId: id,
@@ -249,11 +308,71 @@ export default function Dashboard() {
       });
 
       setRecommendationData(null);
+
       setRecommendationsError(
-        `Could not load recommendations for candidate ${id}${status ? ` (HTTP ${status})` : ""}. ${detailText}`
+        `Could not load recommendations for candidate ${id}${
+          status ? ` (HTTP ${status})` : ""
+        }. ${detailText}`
       );
     } finally {
       setRecommendationsLoading(false);
+    }
+  };
+
+  // Fetch skill gap analysis from FastAPI.
+  const fetchSkillGapAnalysis = async (id: number = candidateId) => {
+    if (!Number.isInteger(id) || id <= 0) {
+      setSkillGapData(null);
+      setSkillGapError(
+        "Invalid candidate ID. Upload a resume to analyze skill gaps."
+      );
+      return;
+    }
+
+    try {
+      setSkillGapLoading(true);
+      setSkillGapError("");
+
+      const response = await api.get<SkillGapResponse>(
+        `/api/skill-gap/${encodeURIComponent(String(id))}`
+      );
+
+      setSkillGapData(response.data);
+    } catch (err: unknown) {
+      const apiError = err as {
+        message?: string;
+        response?: {
+          status?: number;
+          data?: {
+            detail?: unknown;
+            message?: string;
+          };
+        };
+      };
+
+      const detail = apiError.response?.data?.detail;
+
+      const detailText = detail
+        ? typeof detail === "string"
+          ? detail
+          : JSON.stringify(detail)
+        : apiError.response?.data?.message ||
+          apiError.message ||
+          "Unknown error";
+
+      console.error("Error fetching skill gap analysis:", err);
+
+      setSkillGapData(null);
+
+      setSkillGapError(
+        `Could not load skill gap analysis${
+          apiError.response?.status
+            ? ` (HTTP ${apiError.response.status})`
+            : ""
+        }. ${detailText}`
+      );
+    } finally {
+      setSkillGapLoading(false);
     }
   };
 
@@ -262,6 +381,7 @@ export default function Dashboard() {
       setResumeError("Please choose a PDF resume first.");
       return;
     }
+
     if (!resumeFile.name.toLowerCase().endsWith(".pdf")) {
       setResumeError("Please upload a PDF file.");
       return;
@@ -271,19 +391,41 @@ export default function Dashboard() {
       setResumeUploading(true);
       setResumeError("");
       setResumeResult(null);
+
       const result = await uploadResume(resumeFile);
+
       setResumeResult(result);
       setCandidateId(result.candidate_id);
-      localStorage.setItem("jobpilot_candidate_id", String(result.candidate_id));
+
+      localStorage.setItem(
+        "jobpilot_candidate_id",
+        String(result.candidate_id)
+      );
+
       setChatMessages([]);
-      const nextConversationId = `candidate-${result.candidate_id}-${Date.now()}`;
+
+      const nextConversationId =
+        `candidate-${result.candidate_id}-${Date.now()}`;
+
       setConversationId(nextConversationId);
-      localStorage.setItem("jobpilot_conversation_id", nextConversationId);
+
+      localStorage.setItem(
+        "jobpilot_conversation_id",
+        nextConversationId
+      );
+
       localStorage.setItem("jobpilot_chat_messages", JSON.stringify([]));
-      await fetchRecommendations(result.candidate_id);
+
+      // Refresh recommendations and skill gap analysis together.
+      await Promise.all([
+        fetchRecommendations(result.candidate_id),
+        fetchSkillGapAnalysis(result.candidate_id),
+      ]);
     } catch (err) {
       console.error("Resume upload failed:", err);
-      setResumeError("Resume upload failed. Check the backend, endpoint, and multipart field name.");
+      setResumeError(
+        "Resume upload failed. Check the backend, endpoint, and multipart field name."
+      );
     } finally {
       setResumeUploading(false);
     }
@@ -294,18 +436,16 @@ export default function Dashboard() {
       setLoading(true);
       setError("");
 
-      const response = await api.get<JobsResponse | Job[]>(
-        "/api/jobs/"
-      );
+      const response = await api.get<JobsResponse | Job[]>("/api/jobs/");
 
       const data = response.data;
 
-      // Supports both { total, jobs: [...] } and [...] responses.
       const jobList = Array.isArray(data) ? data : data.jobs;
 
       setJobs(jobList);
     } catch (err) {
       console.error("Error fetching jobs:", err);
+
       setError(
         "Unable to load jobs. Please check whether your FastAPI backend is running."
       );
@@ -315,16 +455,25 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    fetchJobs();
-    const storedCandidateId = localStorage.getItem("jobpilot_candidate_id");
-    const parsedCandidateId = storedCandidateId ? Number(storedCandidateId) : 1;
+    void fetchJobs();
+
+    const storedCandidateId = localStorage.getItem(
+      "jobpilot_candidate_id"
+    );
+
+    const parsedCandidateId = storedCandidateId
+      ? Number(storedCandidateId)
+      : 1;
+
     const initialCandidateId =
       Number.isInteger(parsedCandidateId) && parsedCandidateId > 0
         ? parsedCandidateId
         : 1;
 
     setCandidateId(initialCandidateId);
+
     void fetchRecommendations(initialCandidateId);
+    void fetchSkillGapAnalysis(initialCandidateId);
   }, []);
 
   const locations = useMemo(() => {
@@ -362,8 +511,7 @@ export default function Dashboard() {
       ? (
           jobs.reduce(
             (sum, job) =>
-              sum +
-              (job.salary_min_lpa + job.salary_max_lpa) / 2,
+              sum + (job.salary_min_lpa + job.salary_max_lpa) / 2,
             0
           ) / jobs.length
         ).toFixed(1)
@@ -382,7 +530,6 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-gray-900">
-
       {/* Mobile sidebar backdrop */}
       {sidebarOpen && (
         <div
@@ -402,6 +549,7 @@ export default function Dashboard() {
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
               <Sparkles size={22} />
             </div>
+
             <div>
               <h1 className="text-lg font-bold tracking-tight">
                 JobPilot <span className="text-blue-600">AI</span>
@@ -432,7 +580,26 @@ export default function Dashboard() {
               return (
                 <button
                   key={item.name}
-                  onClick={() => setSidebarOpen(false)}
+                  onClick={() => {
+                    setSidebarOpen(false);
+
+                    const sectionIds: Record<string, string> = {
+                      Dashboard: "dashboard-top",
+                      "Find Jobs": "job-listings",
+                      Recommendations: "recommendations",
+                      "AI Assistant": "ai-assistant",
+                      "Skill Gap Analysis": "skill-gap-analysis",
+                      "My Resume": "resume-upload",
+                    };
+
+                    const sectionId = sectionIds[item.name];
+
+                    if (sectionId) {
+                      document.getElementById(sectionId)?.scrollIntoView({
+                        behavior: "smooth",
+                      });
+                    }
+                  }}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition ${
                     item.active
                       ? "bg-blue-50 text-blue-700"
@@ -450,9 +617,7 @@ export default function Dashboard() {
         <div className="mt-auto border-t border-gray-100 p-5">
           <div className="rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 p-4 text-white">
             <Sparkles size={20} />
-            <h3 className="mt-3 font-semibold">
-              AI Career Assistant
-            </h3>
+            <h3 className="mt-3 font-semibold">AI Career Assistant</h3>
             <p className="mt-1 text-xs leading-relaxed text-blue-100">
               Find opportunities that match your skills and career goals.
             </p>
@@ -470,7 +635,6 @@ export default function Dashboard() {
 
       {/* Main content */}
       <main className="min-h-screen lg:ml-64">
-
         {/* Header */}
         <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-gray-200 bg-white/90 px-5 backdrop-blur-md md:px-8">
           <div className="flex items-center gap-3">
@@ -482,9 +646,7 @@ export default function Dashboard() {
             </button>
 
             <div>
-              <h2 className="text-lg font-bold md:text-xl">
-                Dashboard
-              </h2>
+              <h2 className="text-lg font-bold md:text-xl">Dashboard</h2>
               <p className="hidden text-xs text-gray-500 sm:block">
                 Your AI-powered career workspace
               </p>
@@ -501,28 +663,28 @@ export default function Dashboard() {
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700">
                 D
               </div>
+
               <div className="hidden sm:block">
                 <p className="text-sm font-semibold">Dhanush N</p>
-                <p className="text-xs text-gray-500">
-                  Candidate
-                </p>
+                <p className="text-xs text-gray-500">Candidate</p>
               </div>
             </div>
           </div>
         </header>
 
         {/* Dashboard body */}
-        <div className="space-y-8 p-5 md:p-8">
-
+        <div className="space-y-8 p-5 md:p-8" id="dashboard-top">
           {/* Welcome section */}
           <section className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
             <div>
               <p className="text-sm font-medium text-blue-600">
                 YOUR CAREER OVERVIEW
               </p>
+
               <h1 className="mt-2 text-2xl font-bold tracking-tight md:text-3xl">
                 Welcome back, Dhanush!
               </h1>
+
               <p className="mt-2 text-sm text-gray-500">
                 Explore opportunities and discover your next career move.
               </p>
@@ -543,7 +705,6 @@ export default function Dashboard() {
 
           {/* Statistics */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
             <StatCard
               title="Available Jobs"
               value={jobs.length.toString()}
@@ -575,29 +736,43 @@ export default function Dashboard() {
               icon={<MapPin size={21} />}
               color="orange"
             />
-
           </section>
 
           {/* Resume upload and candidate profile */}
           <section className="space-y-5" id="resume-upload">
             <div>
-              <p className="text-sm font-medium text-blue-600">CANDIDATE PROFILE</p>
+              <p className="text-sm font-medium text-blue-600">
+                CANDIDATE PROFILE
+              </p>
+
               <h2 className="mt-1 text-xl font-bold">Resume & Profile</h2>
+
               <p className="mt-1 text-sm text-gray-500">
-                Upload a PDF resume to extract candidate details and refresh personalized job recommendations.
+                Upload a PDF resume to extract candidate details and refresh
+                personalized job recommendations.
               </p>
             </div>
 
             <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                 <label className="flex min-h-12 flex-1 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-3 hover:border-blue-400 hover:bg-blue-50/50">
-                  <UploadCloud className="shrink-0 text-blue-600" size={22} />
+                  <UploadCloud
+                    className="shrink-0 text-blue-600"
+                    size={22}
+                  />
+
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold text-gray-800">
-                      {resumeFile ? resumeFile.name : "Choose your resume (PDF)"}
+                      {resumeFile
+                        ? resumeFile.name
+                        : "Choose your resume (PDF)"}
                     </span>
-                    <span className="block text-xs text-gray-500">PDF format</span>
+
+                    <span className="block text-xs text-gray-500">
+                      PDF format
+                    </span>
                   </span>
+
                   <input
                     type="file"
                     accept="application/pdf,.pdf"
@@ -608,17 +783,28 @@ export default function Dashboard() {
                     }}
                   />
                 </label>
+
                 <button
                   type="button"
                   onClick={() => void handleResumeUpload()}
                   disabled={!resumeFile || resumeUploading}
                   className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {resumeUploading ? <RefreshCw size={17} className="animate-spin" /> : <UploadCloud size={17} />}
-                  {resumeUploading ? "Processing resume..." : "Upload & Analyze"}
+                  {resumeUploading ? (
+                    <RefreshCw size={17} className="animate-spin" />
+                  ) : (
+                    <UploadCloud size={17} />
+                  )}
+
+                  {resumeUploading
+                    ? "Processing resume..."
+                    : "Upload & Analyze"}
                 </button>
               </div>
-              {resumeError && <p className="mt-3 text-sm text-red-600">{resumeError}</p>}
+
+              {resumeError && (
+                <p className="mt-3 text-sm text-red-600">{resumeError}</p>
+              )}
             </div>
 
             {resumeResult && (
@@ -626,74 +812,163 @@ export default function Dashboard() {
                 <div className="flex flex-col gap-3 border-b border-gray-100 bg-gradient-to-r from-blue-50 to-indigo-50 p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div className="flex items-center gap-2 text-sm font-semibold text-green-700">
-                      <CheckCircle2 size={18} /> {resumeResult.message}
+                      <CheckCircle2 size={18} />
+                      {resumeResult.message}
                     </div>
-                    <h3 className="mt-2 text-xl font-bold text-gray-900">{resumeResult.profile.name || "Candidate profile"}</h3>
-                    <p className="mt-1 text-sm text-gray-600">Candidate ID: {resumeResult.candidate_id}</p>
+
+                    <h3 className="mt-2 text-xl font-bold text-gray-900">
+                      {resumeResult.profile.name || "Candidate profile"}
+                    </h3>
+
+                    <p className="mt-1 text-sm text-gray-600">
+                      Candidate ID: {resumeResult.candidate_id}
+                    </p>
                   </div>
+
                   <div className="rounded-xl bg-white px-4 py-3 text-center shadow-sm">
-                    <p className="text-2xl font-bold text-blue-700">{resumeResult.profile.skills.length}</p>
+                    <p className="text-2xl font-bold text-blue-700">
+                      {resumeResult.profile.skills.length}
+                    </p>
+
                     <p className="text-xs text-gray-500">Skills extracted</p>
                   </div>
                 </div>
 
                 <div className="grid gap-5 p-5 md:grid-cols-2">
                   <div className="space-y-3">
-                    <h4 className="font-semibold text-gray-900">Contact & Career Details</h4>
+                    <h4 className="font-semibold text-gray-900">
+                      Contact & Career Details
+                    </h4>
+
                     <div className="grid gap-3 text-sm sm:grid-cols-2">
-                      <div><p className="text-xs text-gray-500">Email</p><p className="mt-1 break-all font-medium text-gray-800">{resumeResult.profile.email || "Not extracted"}</p></div>
-                      <div><p className="text-xs text-gray-500">Phone</p><p className="mt-1 font-medium text-gray-800">{resumeResult.profile.phone || "Not extracted"}</p></div>
-                      <div><p className="text-xs text-gray-500">Experience</p><p className="mt-1 font-medium text-gray-800">{resumeResult.profile.experience_years} years</p></div>
-                      <div><p className="text-xs text-gray-500">Preferred roles</p><p className="mt-1 font-medium text-gray-800">{resumeResult.profile.preferred_roles?.join(", ") || "Not specified"}</p></div>
-                      <div className="sm:col-span-2"><p className="text-xs text-gray-500">Preferred locations</p><p className="mt-1 font-medium text-gray-800">{resumeResult.profile.preferred_locations?.join(", ") || "Not specified"}</p></div>
+                      <div>
+                        <p className="text-xs text-gray-500">Email</p>
+                        <p className="mt-1 break-all font-medium text-gray-800">
+                          {resumeResult.profile.email || "Not extracted"}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-gray-500">Phone</p>
+                        <p className="mt-1 font-medium text-gray-800">
+                          {resumeResult.profile.phone || "Not extracted"}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-gray-500">Experience</p>
+                        <p className="mt-1 font-medium text-gray-800">
+                          {resumeResult.profile.experience_years} years
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-gray-500">
+                          Preferred roles
+                        </p>
+                        <p className="mt-1 font-medium text-gray-800">
+                          {resumeResult.profile.preferred_roles?.join(", ") ||
+                            "Not specified"}
+                        </p>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <p className="text-xs text-gray-500">
+                          Preferred locations
+                        </p>
+                        <p className="mt-1 font-medium text-gray-800">
+                          {resumeResult.profile.preferred_locations?.join(
+                            ", "
+                          ) || "Not specified"}
+                        </p>
+                      </div>
                     </div>
                   </div>
 
                   <div className="space-y-3">
                     <h4 className="font-semibold text-gray-900">Education</h4>
+
                     {resumeResult.profile.education?.length ? (
-                      resumeResult.profile.education.map((education, index) => (
-                        <div key={`${education.institution}-${index}`} className="rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm">
-                          <p className="font-semibold text-gray-900">{education.degree || "Degree not specified"}</p>
-                          <p className="mt-1 text-gray-600">{education.institution || "Institution not specified"}</p>
-                          <p className="mt-1 text-xs text-gray-500">{education.field_of_study || ""}{education.graduation_year ? ` · Graduation ${education.graduation_year}` : ""}{education.cgpa ? ` · CGPA ${education.cgpa}` : ""}</p>
-                        </div>
-                      ))
+                      resumeResult.profile.education.map(
+                        (education, index) => (
+                          <div
+                            key={`${education.institution}-${index}`}
+                            className="rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm"
+                          >
+                            <p className="font-semibold text-gray-900">
+                              {education.degree || "Degree not specified"}
+                            </p>
+
+                            <p className="mt-1 text-gray-600">
+                              {education.institution ||
+                                "Institution not specified"}
+                            </p>
+
+                            <p className="mt-1 text-xs text-gray-500">
+                              {education.field_of_study || ""}
+                              {education.graduation_year
+                                ? ` · Graduation ${education.graduation_year}`
+                                : ""}
+                              {education.cgpa
+                                ? ` · CGPA ${education.cgpa}`
+                                : ""}
+                            </p>
+                          </div>
+                        )
+                      )
                     ) : (
-                      <p className="text-sm text-gray-500">No education details were extracted.</p>
+                      <p className="text-sm text-gray-500">
+                        No education details were extracted.
+                      </p>
                     )}
                   </div>
                 </div>
 
                 <div className="border-t border-gray-100 p-5">
-                  <h4 className="mb-3 font-semibold text-gray-900">Extracted Skills</h4>
+                  <h4 className="mb-3 font-semibold text-gray-900">
+                    Extracted Skills
+                  </h4>
+
                   <div className="flex flex-wrap gap-2">
                     {resumeResult.profile.skills.map((skill) => (
-                      <span key={skill} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700">{skill}</span>
+                      <span
+                        key={skill}
+                        className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700"
+                      >
+                        {skill}
+                      </span>
                     ))}
                   </div>
                 </div>
+
                 <div className="border-t border-gray-100 bg-green-50/60 px-5 py-3 text-xs text-green-800">
-                  Recommendations have been refreshed for candidate #{resumeResult.candidate_id}.
+                  Recommendations and skill gap analysis have been refreshed
+                  for candidate #{resumeResult.candidate_id}.
                 </div>
               </div>
             )}
 
-            <p className="text-xs text-gray-500">Current active candidate ID: {candidateId}. Uploading another resume creates/activates the candidate returned by the backend.</p>
+            <p className="text-xs text-gray-500">
+              Current active candidate ID: {candidateId}. Uploading another
+              resume creates/activates the candidate returned by the backend.
+            </p>
           </section>
 
           {/* Personalized recommendations */}
-          <section className="space-y-5">
+          <section className="space-y-5" id="recommendations">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div>
                 <p className="text-sm font-medium text-blue-600">
                   AI-POWERED MATCHING
                 </p>
+
                 <h2 className="mt-1 text-xl font-bold">
                   Personalized Job Recommendations
                 </h2>
+
                 <p className="mt-1 text-sm text-gray-500">
-                  Jobs ranked using semantic similarity, skills, experience and location.
+                  Jobs ranked using semantic similarity, skills, experience
+                  and location.
                 </p>
               </div>
 
@@ -704,7 +979,9 @@ export default function Dashboard() {
               >
                 <RefreshCw
                   size={16}
-                  className={recommendationsLoading ? "animate-spin" : ""}
+                  className={
+                    recommendationsLoading ? "animate-spin" : ""
+                  }
                 />
                 Refresh Recommendations
               </button>
@@ -718,18 +995,21 @@ export default function Dashboard() {
                     {recommendationData.candidate_name}
                   </p>
                 </div>
+
                 <div>
                   <p className="text-xs text-gray-500">Ranking method</p>
                   <p className="mt-1 font-semibold text-gray-900">
                     {recommendationData.ranking_method}
                   </p>
                 </div>
+
                 <div>
                   <p className="text-xs text-gray-500">Recommendations</p>
                   <p className="mt-1 font-semibold text-gray-900">
                     {recommendationData.total_recommendations}
                   </p>
                 </div>
+
                 <div>
                   <p className="text-xs text-gray-500">Candidate ID</p>
                   <p className="mt-1 font-semibold text-gray-900">
@@ -741,7 +1021,11 @@ export default function Dashboard() {
 
             {recommendationsLoading && (
               <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center">
-                <RefreshCw size={26} className="mx-auto animate-spin text-blue-600" />
+                <RefreshCw
+                  size={26}
+                  className="mx-auto animate-spin text-blue-600"
+                />
+
                 <p className="mt-3 text-sm font-medium text-gray-700">
                   Finding your best job matches...
                 </p>
@@ -753,9 +1037,11 @@ export default function Dashboard() {
                 <p className="font-semibold text-red-700">
                   Recommendations unavailable
                 </p>
+
                 <p className="mt-1 break-words text-sm text-red-600">
                   {recommendationsError}
                 </p>
+
                 <button
                   onClick={() => void fetchRecommendations()}
                   className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
@@ -785,13 +1071,394 @@ export default function Dashboard() {
               )}
           </section>
 
+          {/* Skill Gap Analysis */}
+          <section className="space-y-5" id="skill-gap-analysis">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div>
+                <p className="text-sm font-medium text-blue-600">
+                  SKILL INTELLIGENCE
+                </p>
+
+                <h2 className="mt-1 text-xl font-bold">
+                  Skill Gap Analysis
+                </h2>
+
+                <p className="mt-1 text-sm text-gray-500">
+                  Compare your existing skills with the requirements of
+                  available jobs and identify what you should learn next.
+                </p>
+              </div>
+
+              <button
+                onClick={() => void fetchSkillGapAnalysis()}
+                disabled={skillGapLoading}
+                className="flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-60"
+              >
+                <RefreshCw
+                  size={16}
+                  className={skillGapLoading ? "animate-spin" : ""}
+                />
+                Refresh Skill Analysis
+              </button>
+            </div>
+
+            {skillGapLoading && (
+              <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center">
+                <RefreshCw
+                  size={28}
+                  className="mx-auto animate-spin text-blue-600"
+                />
+
+                <p className="mt-3 text-sm font-medium text-gray-700">
+                  Analyzing your skills against job requirements...
+                </p>
+              </div>
+            )}
+
+            {!skillGapLoading && skillGapError && (
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
+                <p className="font-semibold text-red-700">
+                  Skill gap analysis unavailable
+                </p>
+
+                <p className="mt-1 break-words text-sm text-red-600">
+                  {skillGapError}
+                </p>
+
+                <button
+                  onClick={() => void fetchSkillGapAnalysis()}
+                  className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                >
+                  Try Again
+                </button>
+              </div>
+            )}
+
+            {!skillGapLoading &&
+              !skillGapError &&
+              !skillGapData && (
+                <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center">
+                  <TrendingUp
+                    size={30}
+                    className="mx-auto text-blue-600"
+                  />
+
+                  <p className="mt-3 font-semibold text-gray-800">
+                    No skill analysis available
+                  </p>
+
+                  <p className="mt-1 text-sm text-gray-500">
+                    Upload a resume to analyze your skills against available
+                    job opportunities.
+                  </p>
+                </div>
+              )}
+
+            {!skillGapLoading && !skillGapError && skillGapData && (
+              <>
+                {/* Skill gap summary cards */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <StatCard
+                    title="Overall Skill Coverage"
+                    value={`${Number(
+                      skillGapData.overall_skill_coverage_percentage
+                    ).toFixed(1)}%`}
+                    subtitle="Across analyzed job requirements"
+                    icon={<Target size={21} />}
+                    color="blue"
+                  />
+
+                  <StatCard
+                    title="Existing Skills"
+                    value={skillGapData.existing_skills.length.toString()}
+                    subtitle="Skills found in your profile"
+                    icon={<CheckCircle2 size={21} />}
+                    color="green"
+                  />
+
+                  <StatCard
+                    title="Missing Skills"
+                    value={skillGapData.missing_skills.length.toString()}
+                    subtitle="Skills to develop"
+                    icon={<TrendingUp size={21} />}
+                    color="orange"
+                  />
+
+                  <StatCard
+                    title="Jobs Analyzed"
+                    value={skillGapData.jobs_analyzed.toString()}
+                    subtitle="Jobs used in this analysis"
+                    icon={<BriefcaseBusiness size={21} />}
+                    color="purple"
+                  />
+                </div>
+
+                {/* Overall coverage */}
+                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                    <div>
+                      <h3 className="font-bold text-gray-900">
+                        Overall Skill Coverage
+                      </h3>
+
+                      <p className="mt-1 text-sm text-gray-500">
+                        How many required job skills are already present in
+                        your profile.
+                      </p>
+                    </div>
+
+                    <p className="text-2xl font-bold text-blue-700">
+                      {Number(
+                        skillGapData.overall_skill_coverage_percentage
+                      ).toFixed(1)}
+                      %
+                    </p>
+                  </div>
+
+                  <div className="mt-4 h-3 overflow-hidden rounded-full bg-gray-100">
+                    <div
+                      className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.max(
+                            0,
+                            skillGapData.overall_skill_coverage_percentage
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+
+                  <div className="mt-2 flex justify-between text-xs text-gray-500">
+                    <span>0% coverage</span>
+                    <span>100% coverage</span>
+                  </div>
+                </div>
+
+                {/* Existing skills */}
+                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-gray-900">
+                        Your Existing Skills
+                      </h3>
+
+                      <p className="mt-1 text-sm text-gray-500">
+                        Skills currently identified in your candidate profile.
+                      </p>
+                    </div>
+
+                    <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
+                      {skillGapData.existing_skills.length} skills
+                    </span>
+                  </div>
+
+                  {skillGapData.existing_skills.length > 0 ? (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {skillGapData.existing_skills.map((skill) => (
+                        <span
+                          key={skill}
+                          className="rounded-lg bg-green-50 px-3 py-2 text-xs font-medium text-green-700"
+                        >
+                          {skill}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-sm text-gray-500">
+                      No existing skills were found.
+                    </p>
+                  )}
+                </div>
+
+                {/* Missing skills */}
+                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <div>
+                    <h3 className="font-bold text-gray-900">
+                      Skills You Should Develop
+                    </h3>
+
+                    <p className="mt-1 text-sm text-gray-500">
+                      Missing skills ranked by how frequently they appear in
+                      analyzed job requirements.
+                    </p>
+                  </div>
+
+                  {skillGapData.missing_skills.length > 0 ? (
+                    <div className="mt-4 space-y-3">
+                      {skillGapData.missing_skills.map((item) => (
+                        <div
+                          key={item.skill}
+                          className="flex flex-col justify-between gap-3 rounded-xl border border-gray-100 bg-gray-50 p-4 sm:flex-row sm:items-center"
+                        >
+                          <div>
+                            <p className="font-semibold text-gray-900">
+                              {item.skill}
+                            </p>
+
+                            <p className="mt-1 text-xs text-gray-500">
+                              Required by {item.demand_count}{" "}
+                              {item.demand_count === 1 ? "job" : "jobs"}
+                            </p>
+                          </div>
+
+                          <PriorityBadge priority={item.priority} />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-xl bg-green-50 p-5 text-center">
+                      <CheckCircle2
+                        size={26}
+                        className="mx-auto text-green-600"
+                      />
+
+                      <p className="mt-2 font-semibold text-green-800">
+                        No missing skills identified
+                      </p>
+
+                      <p className="mt-1 text-sm text-green-700">
+                        Your existing skills cover the analyzed job
+                        requirements.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Job-wise analysis */}
+                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <div>
+                    <h3 className="font-bold text-gray-900">
+                      Job-wise Skill Analysis
+                    </h3>
+
+                    <p className="mt-1 text-sm text-gray-500">
+                      See how well your skills match the requirements of each
+                      analyzed job.
+                    </p>
+                  </div>
+
+                  {skillGapData.job_wise_analysis.length > 0 ? (
+                    <div className="mt-5 space-y-5">
+                      {skillGapData.job_wise_analysis.map((job) => (
+                        <div
+                          key={job.job_id}
+                          className="rounded-xl border border-gray-100 p-4"
+                        >
+                          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                            <div>
+                              <h4 className="font-semibold text-gray-900">
+                                {job.title}
+                              </h4>
+
+                              <p className="mt-1 text-sm text-gray-500">
+                                {job.company} · {job.job_id}
+                              </p>
+                            </div>
+
+                            <span className="text-lg font-bold text-blue-700">
+                              {Number(
+                                job.skill_coverage_percentage
+                              ).toFixed(1)}
+                              %
+                            </span>
+                          </div>
+
+                          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-gray-100">
+                            <div
+                              className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.max(
+                                    0,
+                                    job.skill_coverage_percentage
+                                  )
+                                )}%`,
+                              }}
+                            />
+                          </div>
+
+                          <div className="mt-4 grid gap-4 md:grid-cols-2">
+                            <div>
+                              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-green-700">
+                                Matched Skills
+                              </p>
+
+                              <div className="flex flex-wrap gap-2">
+                                {job.matched_skills.length > 0 ? (
+                                  job.matched_skills.map((skill) => (
+                                    <span
+                                      key={skill}
+                                      className="rounded-lg bg-green-50 px-2.5 py-1.5 text-xs font-medium text-green-700"
+                                    >
+                                      {skill}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-xs text-gray-400">
+                                    No matched skills
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div>
+                              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-orange-700">
+                                Missing Skills
+                              </p>
+
+                              <div className="flex flex-wrap gap-2">
+                                {job.missing_skills.length > 0 ? (
+                                  job.missing_skills.map((skill) => (
+                                    <span
+                                      key={skill}
+                                      className="rounded-lg bg-orange-50 px-2.5 py-1.5 text-xs font-medium text-orange-700"
+                                    >
+                                      {skill}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-xs text-gray-400">
+                                    No missing skills
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-sm text-gray-500">
+                      No job-wise analysis is available.
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-xs text-gray-400">
+                  Analysis for candidate #{skillGapData.candidate_id}:{" "}
+                  {skillGapData.candidate_name}
+                </p>
+              </>
+            )}
+          </section>
+
           {/* AI recruitment assistant */}
           <section className="space-y-5" id="ai-assistant">
             <div>
-              <p className="text-sm font-medium text-blue-600">LANGGRAPH POWERED</p>
-              <h2 className="mt-1 text-xl font-bold">AI Career Assistant</h2>
+              <p className="text-sm font-medium text-blue-600">
+                LANGGRAPH POWERED
+              </p>
+
+              <h2 className="mt-1 text-xl font-bold">
+                AI Career Assistant
+              </h2>
+
               <p className="mt-1 text-sm text-gray-500">
-                Ask your recruitment agent to find jobs, explain matches, or explore career opportunities.
+                Ask your recruitment agent to find jobs, explain matches, or
+                explore career opportunities.
               </p>
             </div>
 
@@ -800,12 +1467,22 @@ export default function Dashboard() {
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
                   <Bot size={21} />
                 </div>
+
                 <div>
-                  <p className="font-semibold text-gray-900">JobPilot AI Agent</p>
-                  <p className="text-xs text-gray-500">Candidate #{candidateId} · Conversation: {conversationId}</p>
+                  <p className="font-semibold text-gray-900">
+                    JobPilot AI Agent
+                  </p>
+
+                  <p className="text-xs text-gray-500">
+                    Candidate #{candidateId} · Conversation: {conversationId}
+                  </p>
                 </div>
+
                 <div className="ml-auto flex items-center gap-2">
-                  <span className="hidden rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700 sm:inline">Connected UI</span>
+                  <span className="hidden rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700 sm:inline">
+                    Connected UI
+                  </span>
+
                   <button
                     type="button"
                     onClick={startNewConversation}
@@ -820,12 +1497,27 @@ export default function Dashboard() {
               <div className="max-h-[460px] min-h-[180px] space-y-4 overflow-y-auto p-5">
                 {chatMessages.length === 0 && (
                   <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center">
-                    <Sparkles className="mx-auto text-blue-600" size={25} />
-                    <p className="mt-3 font-semibold text-gray-800">How can I help with your job search?</p>
-                    <p className="mt-1 text-sm text-gray-500">Try: “Find the best AI and LLM engineering jobs for my profile.”</p>
+                    <Sparkles
+                      className="mx-auto text-blue-600"
+                      size={25}
+                    />
+
+                    <p className="mt-3 font-semibold text-gray-800">
+                      How can I help with your job search?
+                    </p>
+
+                    <p className="mt-1 text-sm text-gray-500">
+                      Try: “Find the best AI and LLM engineering jobs for my
+                      profile.”
+                    </p>
+
                     <button
                       type="button"
-                      onClick={() => setChatInput("Find the best AI and LLM engineering jobs for my profile")}
+                      onClick={() =>
+                        setChatInput(
+                          "Find the best AI and LLM engineering jobs for my profile"
+                        )
+                      }
                       className="mt-4 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
                     >
                       Use example question
@@ -834,8 +1526,21 @@ export default function Dashboard() {
                 )}
 
                 {chatMessages.map((message, index) => (
-                  <div key={`${message.role}-${index}`} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${message.role === "user" ? "bg-blue-600 text-white" : "border border-gray-200 bg-gray-50 text-gray-800"}`}>
+                  <div
+                    key={`${message.role}-${index}`}
+                    className={`flex ${
+                      message.role === "user"
+                        ? "justify-end"
+                        : "justify-start"
+                    }`}
+                  >
+                    <div
+                      className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                        message.role === "user"
+                          ? "bg-blue-600 text-white"
+                          : "border border-gray-200 bg-gray-50 text-gray-800"
+                      }`}
+                    >
                       {message.content}
                     </div>
                   </div>
@@ -848,14 +1553,22 @@ export default function Dashboard() {
                     </div>
                   </div>
                 )}
+
                 <div ref={chatEndRef} />
               </div>
 
-              {chatError && <p className="px-5 pb-2 text-sm text-red-600">{chatError}</p>}
+              {chatError && (
+                <p className="px-5 pb-2 text-sm text-red-600">
+                  {chatError}
+                </p>
+              )}
 
               <form
                 className="flex gap-2 border-t border-gray-100 p-4"
-                onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void sendChatMessage();
+                }}
               >
                 <input
                   value={chatInput}
@@ -864,6 +1577,7 @@ export default function Dashboard() {
                   className="min-w-0 flex-1 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   disabled={chatLoading}
                 />
+
                 <button
                   type="submit"
                   disabled={!chatInput.trim() || chatLoading}
@@ -877,13 +1591,13 @@ export default function Dashboard() {
           </section>
 
           {/* Job listings */}
-          <section className="space-y-5">
-
+          <section className="space-y-5" id="job-listings">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div>
                 <h2 className="text-xl font-bold">
                   Explore Available Jobs
                 </h2>
+
                 <p className="mt-1 text-sm text-gray-500">
                   Opportunities retrieved directly from your FastAPI backend.
                 </p>
@@ -901,6 +1615,7 @@ export default function Dashboard() {
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
                   size={19}
                 />
+
                 <input
                   type="text"
                   value={searchQuery}
@@ -930,9 +1645,11 @@ export default function Dashboard() {
                   size={30}
                   className="mx-auto animate-spin text-blue-600"
                 />
+
                 <p className="mt-4 font-medium">
                   Loading available jobs...
                 </p>
+
                 <p className="mt-1 text-sm text-gray-500">
                   Connecting to your backend
                 </p>
@@ -945,9 +1662,9 @@ export default function Dashboard() {
                 <p className="font-semibold text-red-700">
                   Something went wrong
                 </p>
-                <p className="mt-2 text-sm text-red-600">
-                  {error}
-                </p>
+
+                <p className="mt-2 text-sm text-red-600">{error}</p>
+
                 <button
                   onClick={fetchJobs}
                   className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
@@ -973,12 +1690,13 @@ export default function Dashboard() {
                   size={36}
                   className="mx-auto text-gray-300"
                 />
-                <h3 className="mt-4 font-semibold">
-                  No jobs found
-                </h3>
+
+                <h3 className="mt-4 font-semibold">No jobs found</h3>
+
                 <p className="mt-2 text-sm text-gray-500">
                   Try changing your search or location filter.
                 </p>
+
                 <button
                   onClick={() => {
                     setSearchQuery("");
@@ -1003,6 +1721,7 @@ export default function Dashboard() {
                 <h3 className="font-bold text-gray-900">
                   Your AI Recruitment Agent
                 </h3>
+
                 <p className="mt-1 text-sm leading-relaxed text-gray-600">
                   JobPilot AI combines semantic job retrieval, hybrid
                   ranking, skill-gap analysis and personalized learning
@@ -1013,12 +1732,34 @@ export default function Dashboard() {
           </section>
 
           <footer className="border-t border-gray-200 pt-5 text-center text-xs text-gray-400">
-            JobPilot AI © 2026. AI-Powered Job Matching & Recommendation Platform.
+            JobPilot AI © 2026. AI-Powered Job Matching & Recommendation
+            Platform.
           </footer>
-
         </div>
       </main>
     </div>
+  );
+}
+
+/* Priority badge for missing skills */
+
+function PriorityBadge({
+  priority,
+}: {
+  priority: "High" | "Medium" | "Low";
+}) {
+  const styles = {
+    High: "bg-red-50 text-red-700",
+    Medium: "bg-yellow-50 text-yellow-700",
+    Low: "bg-blue-50 text-blue-700",
+  };
+
+  return (
+    <span
+      className={`inline-flex w-fit items-center rounded-full px-3 py-1.5 text-xs font-semibold ${styles[priority]}`}
+    >
+      {priority} Priority
+    </span>
   );
 }
 
@@ -1029,14 +1770,26 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
     job.match_score >= 70
       ? "text-green-700 bg-green-50"
       : job.match_score >= 50
-      ? "text-blue-700 bg-blue-50"
-      : "text-orange-700 bg-orange-50";
+        ? "text-blue-700 bg-blue-50"
+        : "text-orange-700 bg-orange-50";
 
   const scoreItems = [
-    { label: "Semantic", value: job.score_breakdown.semantic_similarity },
-    { label: "Skills", value: job.score_breakdown.skill_matching },
-    { label: "Experience", value: job.score_breakdown.experience_matching },
-    { label: "Location", value: job.score_breakdown.location_matching },
+    {
+      label: "Semantic",
+      value: job.score_breakdown.semantic_similarity,
+    },
+    {
+      label: "Skills",
+      value: job.score_breakdown.skill_matching,
+    },
+    {
+      label: "Experience",
+      value: job.score_breakdown.experience_matching,
+    },
+    {
+      label: "Location",
+      value: job.score_breakdown.location_matching,
+    },
   ];
 
   return (
@@ -1046,19 +1799,27 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
             <Target size={23} />
           </div>
+
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-bold text-gray-900">{job.title}</h3>
+
               <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600">
                 Rank #{job.rank}
               </span>
             </div>
+
             <p className="mt-1 text-sm text-gray-500">{job.company}</p>
           </div>
         </div>
 
-        <div className={`shrink-0 rounded-xl px-3 py-2 text-right ${scoreColor}`}>
-          <p className="text-xl font-bold">{job.match_score.toFixed(2)}%</p>
+        <div
+          className={`shrink-0 rounded-xl px-3 py-2 text-right ${scoreColor}`}
+        >
+          <p className="text-xl font-bold">
+            {job.match_score.toFixed(2)}%
+          </p>
+
           <p className="text-[10px] font-semibold uppercase tracking-wide">
             Match
           </p>
@@ -1074,6 +1835,7 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
           <MapPin size={15} className="text-gray-400" />
           {job.location}
         </div>
+
         <div className="flex items-center gap-2">
           <Clock size={15} className="text-gray-400" />
           {job.experience_required} years experience
@@ -1085,22 +1847,29 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
             Match score breakdown
           </p>
+
           <p className="text-xs text-gray-400">Percentage</p>
         </div>
+
         <div className="grid grid-cols-2 gap-3">
           {scoreItems.map((item) => (
             <div key={item.label}>
               <div className="mb-1 flex justify-between text-xs">
                 <span className="text-gray-500">{item.label}</span>
+
                 <span className="font-semibold text-gray-700">
                   {item.value.toFixed(1)}%
                 </span>
               </div>
+
               <div className="h-2 overflow-hidden rounded-full bg-gray-100">
                 <div
                   className="h-full rounded-full bg-blue-600"
                   style={{
-                    width: `${Math.min(100, Math.max(0, item.value))}%`,
+                    width: `${Math.min(
+                      100,
+                      Math.max(0, item.value)
+                    )}%`,
                   }}
                 />
               </div>
@@ -1113,6 +1882,7 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
           Matched Skills
         </p>
+
         <div className="flex flex-wrap gap-2">
           {job.matched_skills.length > 0 ? (
             job.matched_skills.map((skill) => (
@@ -1124,7 +1894,9 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
               </span>
             ))
           ) : (
-            <span className="text-xs text-gray-400">No matched skills listed</span>
+            <span className="text-xs text-gray-400">
+              No matched skills listed
+            </span>
           )}
         </div>
 
@@ -1133,6 +1905,7 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
             <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-gray-400">
               Skills to Improve
             </p>
+
             <div className="flex flex-wrap gap-2">
               {job.missing_skills.map((skill) => (
                 <span
@@ -1152,9 +1925,13 @@ function RecommendationCard({ job }: { job: JobRecommendation }) {
           <p className="mb-1 text-xs font-semibold text-gray-500">
             Why this job matches
           </p>
+
           <ul className="space-y-1">
             {job.explanation.map((reason, index) => (
-              <li key={index} className="text-xs leading-relaxed text-gray-600">
+              <li
+                key={index}
+                className="text-xs leading-relaxed text-gray-600"
+              >
                 • {reason}
               </li>
             ))}
@@ -1190,21 +1967,14 @@ function StatCard({
   return (
     <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
       <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-gray-500">
-          {title}
-        </p>
-        <div className={`rounded-xl p-3 ${colors[color]}`}>
-          {icon}
-        </div>
+        <p className="text-sm font-medium text-gray-500">{title}</p>
+
+        <div className={`rounded-xl p-3 ${colors[color]}`}>{icon}</div>
       </div>
 
-      <h3 className="mt-4 text-2xl font-bold">
-        {value}
-      </h3>
+      <h3 className="mt-4 text-2xl font-bold">{value}</h3>
 
-      <p className="mt-1 text-xs text-gray-500">
-        {subtitle}
-      </p>
+      <p className="mt-1 text-xs text-gray-500">{subtitle}</p>
     </div>
   );
 }
@@ -1214,7 +1984,6 @@ function StatCard({
 function JobCard({ job }: { job: Job }) {
   return (
     <article className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-md">
-
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
@@ -1222,12 +1991,9 @@ function JobCard({ job }: { job: Job }) {
           </div>
 
           <div>
-            <h3 className="font-bold text-gray-900">
-              {job.title}
-            </h3>
-            <p className="mt-1 text-sm text-gray-500">
-              {job.company}
-            </p>
+            <h3 className="font-bold text-gray-900">{job.title}</h3>
+
+            <p className="mt-1 text-sm text-gray-500">{job.company}</p>
           </div>
         </div>
 
@@ -1278,7 +2044,6 @@ function JobCard({ job }: { job: Job }) {
           ))}
         </div>
       </div>
-
     </article>
   );
 }
