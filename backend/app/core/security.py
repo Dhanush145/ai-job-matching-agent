@@ -9,6 +9,12 @@ from argon2.exceptions import (
     VerifyMismatchError,
 )
 
+from pathlib import Path
+from dotenv import load_dotenv
+
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(ENV_FILE)
+
 password_hasher = PasswordHasher()
 
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
