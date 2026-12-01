@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
-from app.database.models import Candidate, Job
+from app.database.models import Candidate, Job , User
+from app.api.auth import get_current_user
 from app.services.skill_gap_service import analyze_skill_gaps
 from app.services.learning_roadmap_service import generate_learning_roadmap
 
@@ -37,11 +38,13 @@ def parse_json_list(value):
 def get_learning_roadmap(
     candidate_id: int,
     total_weeks: int = Query(default=6, ge=2, le=12),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     # 1. Retrieve candidate
     candidate = db.query(Candidate).filter(
-        Candidate.id == candidate_id
+        Candidate.id == candidate_id,
+        Candidate.user_id == current_user.id
     ).first()
 
     if not candidate:

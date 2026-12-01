@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from langchain_core.messages import HumanMessage
 
 from app.database.database import get_db
-from app.database.models import Candidate
+from app.database.models import Candidate , User
+from app.api.auth import get_current_user
 
 from app.schemas.agent import AgentChatRequest
 
@@ -25,7 +26,8 @@ router = APIRouter(
 @router.post("/chat")
 def chat_with_agent(
     request: AgentChatRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Chat with the LangGraph-powered AI recruitment agent.
@@ -33,7 +35,8 @@ def chat_with_agent(
 
     # Check candidate
     candidate = db.query(Candidate).filter(
-        Candidate.id == request.candidate_id
+        Candidate.id == request.candidate_id,
+        Candidate.user_id == current_user.id
     ).first()
 
     if not candidate:
