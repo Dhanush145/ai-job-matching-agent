@@ -13,6 +13,8 @@ from app.api.recommendations import router as recommendation_router
 from app.api.agent import router as agent_router
 from app.api.skill_gap import router as skill_gap_router
 from app.api.learning_roadmap import router as learning_roadmap_router
+from app.api.auth import router as auth_router
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -49,6 +51,7 @@ app.include_router(recommendation_router)
 app.include_router(agent_router)
 app.include_router(skill_gap_router)
 app.include_router(learning_roadmap_router)
+app.include_router(auth_router)
 
 @app.get("/")
 def home():
