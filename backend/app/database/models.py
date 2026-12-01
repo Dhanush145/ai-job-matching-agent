@@ -5,11 +5,14 @@ from sqlalchemy import (
     String,
     Text,
     Float,
-    DateTime
+    DateTime,
+    ForeignKey,
 )
 
 from .database import Base
+
 from sqlalchemy.sql import func
+
 
 class User(Base):
     __tablename__ = "users"
@@ -27,10 +30,20 @@ class User(Base):
         nullable=False
     )
 
+
 class Candidate(Base):
     __tablename__ = "candidates"
 
     id = Column(Integer, primary_key=True, index=True)
+
+    # Owner of this candidate profile.
+    # Nullable temporarily to preserve existing database records.
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=True,
+        index=True
+    )
 
     name = Column(String(150))
     email = Column(String(150), index=True)

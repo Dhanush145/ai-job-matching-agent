@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
-from app.database.models import Candidate, Job
+from app.database.models import Candidate, Job, User
+from app.api.auth import get_current_user
 
 from app.services.retrieval_service import (
     build_job_index,
@@ -119,7 +120,8 @@ def recommend_jobs(
         le=50
     ),
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Generate hybrid job recommendations using:
@@ -135,7 +137,9 @@ def recommend_jobs(
     # ----------------------------------
 
     candidate = db.query(Candidate).filter(
-        Candidate.id == candidate_id
+        Candidate.id == candidate_id,
+        Candidate.user_id == current_user.id
+        
     ).first()
 
     if not candidate:

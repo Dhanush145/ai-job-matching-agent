@@ -5,7 +5,8 @@ from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
-from app.database.models import Candidate
+from app.database.models import Candidate, User
+from app.api.auth import get_current_user
 from app.services.resume_parser import extract_resume_text
 from app.services.profile_extractor import extract_candidate_profile
 
@@ -16,7 +17,8 @@ router = APIRouter(prefix="/api/resume", tags=["Resume"])
 @router.post("/upload")
 async def upload_resume(
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -47,10 +49,13 @@ async def upload_resume(
         profile = extract_candidate_profile(resume_text)
 
         candidate = Candidate(
+            user_id=current_user.id,
             name=profile.name,
             email=str(profile.email) if profile.email else None,
             phone=profile.phone,
-            education=json.dumps([item.model_dump() for item in profile.education]),
+            education=json.dumps([
+                item.model_dump() for item in profile.education
+            ]),
             skills=json.dumps(profile.skills),
             experience_years=profile.experience_years,
             preferred_roles=json.dumps(profile.preferred_roles),
@@ -76,7 +81,6 @@ async def upload_resume(
 
     except Exception as exc:
         db.rollback()
-
         raise HTTPException(
             status_code=500,
             detail=f"Resume processing failed: {str(exc)}"
@@ -86,10 +90,12 @@ async def upload_resume(
 @router.get("/profile/{candidate_id}")
 def get_candidate_profile(
     candidate_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     candidate = db.query(Candidate).filter(
-        Candidate.id == candidate_id
+        Candidate.id == candidate_id,
+        Candidate.user_id == current_user.id
     ).first()
 
     if not candidate:
