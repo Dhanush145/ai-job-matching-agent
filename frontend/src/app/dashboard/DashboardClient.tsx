@@ -170,7 +170,7 @@ export default function Dashboard({ user }: { user: AuthUser }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedLocation, setSelectedLocation] = useState("All Locations");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [candidateId, setCandidateId] = useState<number>(1);
+  const [candidateId, setCandidateId] = useState<number>(0);
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeUploading, setResumeUploading] = useState(false);
   const [resumeError, setResumeError] = useState("");
@@ -187,25 +187,45 @@ export default function Dashboard({ user }: { user: AuthUser }) {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   // Restore chat transcript and conversation ID after page reload.
-  useEffect(() => {
-    try {
-      const savedConversationId = localStorage.getItem(
-        "jobpilot_conversation_id"
-      );
-      const savedMessages = localStorage.getItem("jobpilot_chat_messages");
+  
+useEffect(() => {
+  const conversationKey =
+    `jobpilot_conversation_id_${user.id}`;
 
-      if (savedConversationId) setConversationId(savedConversationId);
+  const messagesKey =
+    `jobpilot_chat_messages_${user.id}`;
 
-      if (savedMessages) {
-        const parsedMessages = JSON.parse(savedMessages) as ChatMessage[];
-        if (Array.isArray(parsedMessages)) setChatMessages(parsedMessages);
-      }
-    } catch (storageError) {
-      console.error("Could not restore saved chat:", storageError);
-    } finally {
-      setChatHydrated(true);
+  try {
+    const savedConversationId =
+      localStorage.getItem(conversationKey);
+
+    const savedMessages =
+      localStorage.getItem(messagesKey);
+
+    if (savedConversationId) {
+      setConversationId(savedConversationId);
+    } else {
+      setConversationId(`user-${user.id}-dashboard`);
     }
-  }, []);
+
+    if (savedMessages) {
+      const parsedMessages =
+        JSON.parse(savedMessages) as ChatMessage[];
+
+      if (Array.isArray(parsedMessages)) {
+        setChatMessages(parsedMessages);
+      }
+    } else {
+      setChatMessages([]);
+    }
+  } catch (storageError) {
+    console.error("Could not restore saved chat:", storageError);
+    setChatMessages([]);
+  } finally {
+    setChatHydrated(true);
+  }
+}, [user.id]);
+
 
   // Keep newest message visible.
   useEffect(() => {
@@ -225,24 +245,36 @@ export default function Dashboard({ user }: { user: AuthUser }) {
   };
 
   // Save chat messages locally.
-  useEffect(() => {
-    if (!chatHydrated) return;
+  
+useEffect(() => {
+  if (!chatHydrated) return;
 
-    try {
-      localStorage.setItem("jobpilot_conversation_id", conversationId);
-      localStorage.setItem(
-        "jobpilot_chat_messages",
-        JSON.stringify(chatMessages)
-      );
-    } catch (storageError) {
-      console.error("Could not save chat:", storageError);
-    }
-  }, [chatMessages, conversationId, chatHydrated]);
+  try {
+    localStorage.setItem(
+      `jobpilot_conversation_id_${user.id}`,
+      conversationId
+    );
+
+    localStorage.setItem(
+      `jobpilot_chat_messages_${user.id}`,
+      JSON.stringify(chatMessages)
+    );
+  } catch (storageError) {
+    console.error("Could not save chat:", storageError);
+  }
+}, [chatMessages, conversationId, chatHydrated, user.id]);
+
+
 
   const sendChatMessage = async () => {
     const message = chatInput.trim();
 
     if (!message || chatLoading) return;
+
+    if (candidateId <= 0) {
+      setChatError("Please upload your resume before using the AI assistant.");
+      return;
+    }
 
     setChatMessages((previous) => [
       ...previous,
@@ -489,7 +521,7 @@ export default function Dashboard({ user }: { user: AuthUser }) {
       setCandidateId(result.candidate_id);
 
       localStorage.setItem(
-        "jobpilot_candidate_id",
+        `jobpilot_candidate_id_${user.id}`,
         String(result.candidate_id)
       );
 
@@ -501,11 +533,14 @@ export default function Dashboard({ user }: { user: AuthUser }) {
       setConversationId(nextConversationId);
 
       localStorage.setItem(
-        "jobpilot_conversation_id",
+        `jobpilot_conversation_id_${user.id}`,
         nextConversationId
       );
 
-      localStorage.setItem("jobpilot_chat_messages", JSON.stringify([]));
+      localStorage.setItem(
+        `jobpilot_chat_messages_${user.id}`,
+        JSON.stringify([])
+      );
 
       // Refresh recommendations, skill gap analysis, and roadmap together.
       await Promise.all([
@@ -546,28 +581,34 @@ export default function Dashboard({ user }: { user: AuthUser }) {
     }
   };
 
-  useEffect(() => {
-    void fetchJobs();
+  
+useEffect(() => {
+  void fetchJobs();
 
-    const storedCandidateId = localStorage.getItem(
-      "jobpilot_candidate_id"
-    );
+  const candidateStorageKey =
+    `jobpilot_candidate_id_${user.id}`;
 
-    const parsedCandidateId = storedCandidateId
-      ? Number(storedCandidateId)
-      : 1;
+  const storedCandidateId = localStorage.getItem(
+    candidateStorageKey
+  );
 
-    const initialCandidateId =
-      Number.isInteger(parsedCandidateId) && parsedCandidateId > 0
-        ? parsedCandidateId
-        : 1;
+  const parsedCandidateId = storedCandidateId
+    ? Number(storedCandidateId)
+    : 0;
 
-    setCandidateId(initialCandidateId);
+  const initialCandidateId =
+    Number.isInteger(parsedCandidateId) &&
+    parsedCandidateId > 0
+      ? parsedCandidateId
+      : 0;
 
-    void fetchRecommendations(initialCandidateId);
-    void fetchSkillGapAnalysis(initialCandidateId);
-    void fetchLearningRoadmap(initialCandidateId, 6);
-  }, []);
+  setCandidateId(initialCandidateId);
+
+  void fetchRecommendations(initialCandidateId);
+  void fetchSkillGapAnalysis(initialCandidateId);
+  void fetchLearningRoadmap(initialCandidateId, 6);
+}, [user.id]);
+
 
   const locations = useMemo(() => {
     return [
@@ -1840,7 +1881,7 @@ export default function Dashboard({ user }: { user: AuthUser }) {
                   </p>
 
                   <p className="text-xs text-gray-500">
-                    Candidate #{candidateId} · Conversation: {conversationId}
+                    {candidateId > 0? `Candidate #${candidateId}`: "No resume uploaded"} · Conversation: {conversationId}
                   </p>
                 </div>
 

@@ -2,10 +2,7 @@ import axios from "axios";
 
 // FastAPI backend client
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000",
-  headers: {
-    "Content-Type": "application/json",
-  },
+  baseURL: "/api/backend",
 });
 
 // --------------------------------------
@@ -54,19 +51,32 @@ export interface ResumeUploadResponse {
 }
 
 /** Upload a PDF resume to POST /api/resume/upload. */
+
 export const uploadResume = async (
   file: File
 ): Promise<ResumeUploadResponse> => {
-  const formData = new FormData();
-  // Swagger's upload field is expected to be named "file".
-  formData.append("file", file);
+    const formData = new FormData();
+    formData.append("file", file);
 
-  const response = await api.post<ResumeUploadResponse>(
-    "/api/resume/upload",
-    formData,
-    { headers: { "Content-Type": "multipart/form-data" } }
-  );
-  return response.data;
+  try {
+    const response = await api.post<ResumeUploadResponse>(
+      "/api/resume/upload",
+      formData
+    );
+
+    return response.data;
+  } catch (error: unknown) {
+  if (axios.isAxiosError(error)) {
+    console.log("STATUS:", error.response?.status);
+    console.log("RESPONSE DATA:", JSON.stringify(error.response?.data, null, 2));
+    console.log("REQUEST URL:", error.config?.url);
+    console.log("ERROR MESSAGE:", error.message);
+  } else {
+    console.log("UNKNOWN ERROR:", String(error));
+  }
+
+  throw error;
+}
 };
 
 // --------------------------------------
