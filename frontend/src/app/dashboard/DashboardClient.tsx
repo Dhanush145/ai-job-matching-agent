@@ -163,6 +163,22 @@ type LearningRoadmapResponse = {
   note: string;
 };
 
+
+type MyProfileResponse = {
+  id: number;
+  candidate_id: number;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  education: ResumeUploadResponse["profile"]["education"];
+  skills: string[];
+  experience_years: number;
+  preferred_roles: string[];
+  preferred_locations: string[];
+  resume_filename: string | null;
+};
+
+
 export default function Dashboard({ user }: { user: AuthUser }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
@@ -171,6 +187,7 @@ export default function Dashboard({ user }: { user: AuthUser }) {
   const [selectedLocation, setSelectedLocation] = useState("All Locations");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [candidateId, setCandidateId] = useState<number>(0);
+  const [profileLoading, setProfileLoading] = useState(true);
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeUploading, setResumeUploading] = useState(false);
   const [resumeError, setResumeError] = useState("");
@@ -582,32 +599,115 @@ useEffect(() => {
   };
 
   
+
 useEffect(() => {
   void fetchJobs();
+
+  let cancelled = false;
 
   const candidateStorageKey =
     `jobpilot_candidate_id_${user.id}`;
 
-  const storedCandidateId = localStorage.getItem(
-    candidateStorageKey
-  );
+  const loadMyProfile = async () => {
+    setProfileLoading(true);
+    setResumeError("");
 
-  const parsedCandidateId = storedCandidateId
-    ? Number(storedCandidateId)
-    : 0;
+    try {
+      // Backend identifies the candidate using the logged-in user's JWT.
+      const response = await api.get<MyProfileResponse>(
+        "/api/resume/my-profile"
+      );
 
-  const initialCandidateId =
-    Number.isInteger(parsedCandidateId) &&
-    parsedCandidateId > 0
-      ? parsedCandidateId
-      : 0;
+      if (cancelled) return;
 
-  setCandidateId(initialCandidateId);
+      const profile = response.data;
+      const id = profile.candidate_id;
 
-  void fetchRecommendations(initialCandidateId);
-  void fetchSkillGapAnalysis(initialCandidateId);
-  void fetchLearningRoadmap(initialCandidateId, 6);
+      if (!Number.isInteger(id) || id <= 0) {
+        throw new Error("Invalid candidate ID returned by the backend.");
+      }
+
+      // Backend is the source of truth.
+      setCandidateId(id);
+
+      localStorage.setItem(
+        candidateStorageKey,
+        String(id)
+      );
+
+      // Populate the existing resume profile UI.
+      setResumeResult({
+        message: "Your saved resume profile",
+        candidate_id: id,
+        profile: {
+          name: profile.name ?? "",
+          email: profile.email ?? "",
+          phone: profile.phone ?? "",
+          education: profile.education ?? [],
+          skills: profile.skills ?? [],
+          experience_years: profile.experience_years ?? 0,
+          preferred_roles: profile.preferred_roles ?? [],
+          preferred_locations: profile.preferred_locations ?? [],
+        },
+      });
+
+      // Load personalized dashboard data.
+      await Promise.all([
+        fetchRecommendations(id),
+        fetchSkillGapAnalysis(id),
+        fetchLearningRoadmap(id, 6),
+      ]);
+    } catch (err: unknown) {
+      if (cancelled) return;
+
+      const error = err as {
+        response?: {
+          status?: number;
+        };
+        message?: string;
+      };
+
+      setCandidateId(0);
+      setResumeResult(null);
+
+      localStorage.removeItem(candidateStorageKey);
+
+      // No resume is a normal first-time-user state.
+      if (error.response?.status === 404) {
+        setResumeError("");
+      } else {
+        console.error("Could not load saved profile:", err);
+
+        setResumeError(
+          "Unable to load your saved profile. Please refresh the page or try uploading your resume."
+        );
+      }
+
+      setRecommendationData(null);
+      setSkillGapData(null);
+      setRoadmapData(null);
+
+      setRecommendationsError("");
+      setSkillGapError("");
+      setRoadmapError("");
+
+      setRecommendationsLoading(false);
+      setSkillGapLoading(false);
+      setRoadmapLoading(false);
+    } finally {
+      if (!cancelled) {
+        setProfileLoading(false);
+      }
+    }
+  };
+
+  void loadMyProfile();
+
+  return () => {
+    cancelled = true;
+  };
 }, [user.id]);
+
 
 
   const locations = useMemo(() => {
@@ -1103,8 +1203,11 @@ useEffect(() => {
             )}
 
             <p className="text-xs text-gray-500">
-              Current active candidate ID: {candidateId}. Uploading another
-              resume creates/activates the candidate returned by the backend.
+                    {profileLoading
+                    ? "Loading your saved resume profile..."
+                    : candidateId > 0
+                    ? `Current active candidate ID: ${candidateId}`
+                    : "No saved resume found. Upload your resume to get started."}
             </p>
           </section>
 

@@ -119,3 +119,45 @@ def get_candidate_profile(
             candidate.preferred_locations or "[]"
         )
     }
+
+
+
+@router.get("/my-profile")
+def get_my_profile(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Retrieve the latest resume profile belonging to the logged-in user.
+    """
+
+    candidate = (
+        db.query(Candidate)
+        .filter(Candidate.user_id == current_user.id)
+        .order_by(Candidate.id.desc())
+        .first()
+    )
+
+    if not candidate:
+        raise HTTPException(
+            status_code=404,
+            detail="No resume profile found. Please upload your resume."
+        )
+
+    return {
+        "id": candidate.id,
+        "candidate_id": candidate.id,
+        "name": candidate.name,
+        "email": candidate.email,
+        "phone": candidate.phone,
+        "education": json.loads(candidate.education or "[]"),
+        "skills": json.loads(candidate.skills or "[]"),
+        "experience_years": candidate.experience_years or 0,
+        "preferred_roles": json.loads(
+            candidate.preferred_roles or "[]"
+        ),
+        "preferred_locations": json.loads(
+            candidate.preferred_locations or "[]"
+        ),
+        "resume_filename": candidate.resume_filename
+    }
