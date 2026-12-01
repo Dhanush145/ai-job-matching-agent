@@ -126,6 +126,40 @@ type SkillGapResponse = {
   job_wise_analysis: JobSkillAnalysis[];
 };
 
+/* Learning roadmap API response types */
+
+type RoadmapSkill = {
+  skill: string;
+  demand_count: number;
+  priority: "High" | "Medium" | "Low";
+  learning_focus: string;
+  practical_project: string;
+  milestone: string;
+  estimated_effort: string;
+};
+
+type RoadmapWeek = {
+  week: number;
+  theme: string;
+  skills: RoadmapSkill[];
+  weekly_deliverable: string;
+};
+
+type LearningRoadmapResponse = {
+  candidate_id: number;
+  candidate_name: string;
+  message: string;
+  jobs_analyzed: number;
+  candidate_skills: string[];
+  overall_skill_coverage_percentage: number;
+  missing_skills_count: number;
+  total_weeks: number;
+  priority_method: string;
+  weekly_plan: RoadmapWeek[];
+  final_milestone: string;
+  note: string;
+};
+
 export default function Dashboard() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
@@ -255,6 +289,13 @@ export default function Dashboard() {
   const [skillGapLoading, setSkillGapLoading] = useState(false);
   const [skillGapError, setSkillGapError] = useState("");
 
+  // Personalized learning roadmap state.
+  const [roadmapData, setRoadmapData] =
+    useState<LearningRoadmapResponse | null>(null);
+  const [roadmapLoading, setRoadmapLoading] = useState(false);
+  const [roadmapError, setRoadmapError] = useState("");
+  const [roadmapWeeks, setRoadmapWeeks] = useState(6);
+
   const fetchRecommendations = async (id: number = candidateId) => {
     if (!Number.isInteger(id) || id <= 0) {
       setRecommendationData(null);
@@ -376,6 +417,53 @@ export default function Dashboard() {
     }
   };
 
+  // Fetch a personalized learning roadmap from FastAPI.
+  const fetchLearningRoadmap = async (
+    id: number = candidateId,
+    weeks: number = roadmapWeeks
+  ) => {
+    if (!Number.isInteger(id) || id <= 0) {
+      setRoadmapData(null);
+      setRoadmapError("Invalid candidate ID. Upload a resume to generate a learning roadmap.");
+      return;
+    }
+
+    try {
+      setRoadmapLoading(true);
+      setRoadmapError("");
+
+      const response = await api.get<LearningRoadmapResponse>(
+        `/api/learning-roadmap/${encodeURIComponent(String(id))}?total_weeks=${weeks}`
+      );
+
+      setRoadmapData(response.data);
+    } catch (err: unknown) {
+      const apiError = err as {
+        message?: string;
+        response?: {
+          status?: number;
+          data?: { detail?: unknown; message?: string };
+        };
+      };
+      const detail = apiError.response?.data?.detail;
+      const detailText = detail
+        ? typeof detail === "string"
+          ? detail
+          : JSON.stringify(detail)
+        : apiError.response?.data?.message || apiError.message || "Unknown error";
+
+      console.error("Error fetching learning roadmap:", err);
+      setRoadmapData(null);
+      setRoadmapError(
+        `Could not load the learning roadmap${
+          apiError.response?.status ? ` (HTTP ${apiError.response.status})` : ""
+        }. ${detailText}`
+      );
+    } finally {
+      setRoadmapLoading(false);
+    }
+  };
+
   const handleResumeUpload = async () => {
     if (!resumeFile) {
       setResumeError("Please choose a PDF resume first.");
@@ -416,10 +504,11 @@ export default function Dashboard() {
 
       localStorage.setItem("jobpilot_chat_messages", JSON.stringify([]));
 
-      // Refresh recommendations and skill gap analysis together.
+      // Refresh recommendations, skill gap analysis, and roadmap together.
       await Promise.all([
         fetchRecommendations(result.candidate_id),
         fetchSkillGapAnalysis(result.candidate_id),
+        fetchLearningRoadmap(result.candidate_id, roadmapWeeks),
       ]);
     } catch (err) {
       console.error("Resume upload failed:", err);
@@ -474,6 +563,7 @@ export default function Dashboard() {
 
     void fetchRecommendations(initialCandidateId);
     void fetchSkillGapAnalysis(initialCandidateId);
+    void fetchLearningRoadmap(initialCandidateId, 6);
   }, []);
 
   const locations = useMemo(() => {
@@ -589,6 +679,7 @@ export default function Dashboard() {
                       Recommendations: "recommendations",
                       "AI Assistant": "ai-assistant",
                       "Skill Gap Analysis": "skill-gap-analysis",
+                      "Learning Roadmap": "learning-roadmap",
                       "My Resume": "resume-upload",
                     };
 
@@ -1441,6 +1532,259 @@ export default function Dashboard() {
                   Analysis for candidate #{skillGapData.candidate_id}:{" "}
                   {skillGapData.candidate_name}
                 </p>
+              </>
+            )}
+          </section>
+
+          {/* Personalized Learning Roadmap */}
+          <section className="space-y-5" id="learning-roadmap">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div>
+                <p className="text-sm font-medium text-blue-600">
+                  PERSONALIZED LEARNING PLAN
+                </p>
+                <h2 className="mt-1 text-xl font-bold">Learning Roadmap</h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  A week-by-week plan based on skills demanded by the jobs analyzed for your profile.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={roadmapWeeks}
+                  onChange={(event) => {
+                    const weeks = Number(event.target.value);
+                    setRoadmapWeeks(weeks);
+                    void fetchLearningRoadmap(candidateId, weeks);
+                  }}
+                  className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+                  aria-label="Roadmap duration"
+                >
+                  {[2, 4, 6, 8, 10, 12].map((weeks) => (
+                    <option key={weeks} value={weeks}>
+                      {weeks} weeks
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void fetchLearningRoadmap(candidateId, roadmapWeeks)}
+                  disabled={roadmapLoading}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-60"
+                >
+                  <RefreshCw size={16} className={roadmapLoading ? "animate-spin" : ""} />
+                  Refresh Roadmap
+                </button>
+              </div>
+            </div>
+
+            {roadmapLoading && (
+              <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center">
+                <RefreshCw size={28} className="mx-auto animate-spin text-blue-600" />
+                <p className="mt-3 text-sm font-medium text-gray-700">
+                  Building your personalized learning roadmap...
+                </p>
+              </div>
+            )}
+
+            {!roadmapLoading && roadmapError && (
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
+                <p className="font-semibold text-red-700">Learning roadmap unavailable</p>
+                <p className="mt-1 break-words text-sm text-red-600">{roadmapError}</p>
+                <button
+                  type="button"
+                  onClick={() => void fetchLearningRoadmap(candidateId, roadmapWeeks)}
+                  className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                >
+                  Try Again
+                </button>
+              </div>
+            )}
+
+            {!roadmapLoading && !roadmapError && !roadmapData && (
+              <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center">
+                <BookOpen size={30} className="mx-auto text-blue-600" />
+                <p className="mt-3 font-semibold text-gray-800">No learning roadmap available</p>
+                <p className="mt-1 text-sm text-gray-500">
+                  Upload a resume and make sure your backend has the learning-roadmap endpoint enabled.
+                </p>
+              </div>
+            )}
+
+            {!roadmapLoading && !roadmapError && roadmapData && (
+              <>
+                <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-5">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
+                        Roadmap for {roadmapData.candidate_name}
+                      </p>
+                      <h3 className="mt-1 text-lg font-bold text-gray-900">
+                        Your {roadmapData.total_weeks}-week learning journey
+                      </h3>
+                      <p className="mt-2 text-sm text-gray-600">{roadmapData.message}</p>
+                    </div>
+                    <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-blue-700">
+                      Candidate #{roadmapData.candidate_id}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <StatCard
+                    title="Skill Coverage"
+                    value={`${Number(roadmapData.overall_skill_coverage_percentage).toFixed(1)}%`}
+                    subtitle="Current profile coverage"
+                    icon={<Target size={21} />}
+                    color="blue"
+                  />
+                  <StatCard
+                    title="Missing Skills"
+                    value={roadmapData.missing_skills_count.toString()}
+                    subtitle="Skills included in the plan"
+                    icon={<TrendingUp size={21} />}
+                    color="orange"
+                  />
+                  <StatCard
+                    title="Jobs Analyzed"
+                    value={roadmapData.jobs_analyzed.toString()}
+                    subtitle="Jobs used to prioritize skills"
+                    icon={<BriefcaseBusiness size={21} />}
+                    color="purple"
+                  />
+                  <StatCard
+                    title="Plan Duration"
+                    value={`${roadmapData.total_weeks} weeks`}
+                    subtitle="Personalized weekly schedule"
+                    icon={<Clock size={21} />}
+                    color="green"
+                  />
+                </div>
+
+                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-gray-900">Current Skill Coverage</h3>
+                      <p className="mt-1 text-sm text-gray-500">
+                        Your existing skills compared with the analyzed job requirements.
+                      </p>
+                    </div>
+                    <span className="text-xl font-bold text-blue-700">
+                      {Number(roadmapData.overall_skill_coverage_percentage).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="mt-4 h-3 overflow-hidden rounded-full bg-gray-100">
+                    <div
+                      className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, Number(roadmapData.overall_skill_coverage_percentage) || 0))}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                      Skills already in your profile
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {roadmapData.candidate_skills.length > 0 ? (
+                        roadmapData.candidate_skills.map((skill) => (
+                          <span key={skill} className="rounded-lg bg-green-50 px-3 py-1.5 text-xs font-medium text-green-700">
+                            {skill}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-sm text-gray-400">No candidate skills were returned.</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="font-bold text-gray-900">Your Week-by-Week Plan</h3>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Complete each weekly deliverable before moving to the next stage.
+                    </p>
+                  </div>
+
+                  {roadmapData.weekly_plan.map((week) => (
+                    <article key={week.week} className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                      <div className="flex flex-col justify-between gap-2 border-b border-gray-100 bg-gray-50 px-5 py-4 sm:flex-row sm:items-center">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white">
+                            {week.week}
+                          </div>
+                          <div>
+                            <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">Week {week.week}</p>
+                            <h4 className="font-bold text-gray-900">{week.theme}</h4>
+                          </div>
+                        </div>
+                        <span className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+                          <BookOpen size={14} /> {week.skills.length} {week.skills.length === 1 ? "skill" : "skills"}
+                        </span>
+                      </div>
+
+                      <div className="space-y-4 p-5">
+                        {week.skills.map((item) => (
+                          <div key={`${week.week}-${item.skill}`} className="rounded-xl border border-gray-100 p-4">
+                            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                              <div>
+                                <h5 className="font-semibold text-gray-900">{item.skill}</h5>
+                                <p className="mt-1 text-xs text-gray-500">
+                                  Appears in {item.demand_count} {item.demand_count === 1 ? "analyzed job" : "analyzed jobs"}
+                                </p>
+                              </div>
+                              <PriorityBadge priority={item.priority} />
+                            </div>
+                            <div className="mt-4 grid gap-4 md:grid-cols-2">
+                              <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Learning focus</p>
+                                <p className="mt-1 text-sm leading-relaxed text-gray-600">{item.learning_focus}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-purple-700">Practical project</p>
+                                <p className="mt-1 text-sm leading-relaxed text-gray-600">{item.practical_project}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-green-700">Milestone</p>
+                                <p className="mt-1 text-sm leading-relaxed text-gray-600">{item.milestone}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Estimated effort</p>
+                                <p className="mt-1 text-sm leading-relaxed text-gray-600">{item.estimated_effort}</p>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
+                          <div className="flex items-start gap-2">
+                            <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-blue-700" />
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Weekly deliverable</p>
+                              <p className="mt-1 text-sm leading-relaxed text-gray-700">{week.weekly_deliverable}</p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                <div className="rounded-2xl border border-green-100 bg-green-50 p-5">
+                  <div className="flex items-start gap-3">
+                    <CheckCircle2 size={22} className="mt-0.5 shrink-0 text-green-700" />
+                    <div>
+                      <h3 className="font-bold text-green-900">Final Milestone</h3>
+                      <p className="mt-1 text-sm leading-relaxed text-green-800">{roadmapData.final_milestone}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-gray-200 bg-white p-5 text-xs leading-relaxed text-gray-500">
+                  <p><span className="font-semibold text-gray-700">Priority method:</span> {roadmapData.priority_method}</p>
+                  <p className="mt-2"><span className="font-semibold text-gray-700">Note:</span> {roadmapData.note}</p>
+                </div>
               </>
             )}
           </section>
