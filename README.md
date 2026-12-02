@@ -344,7 +344,7 @@ AI-powered features.
 ### 1. Clone the repository
 
 ``` powershell
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/Dhanush145/ai-job-matching-agent
 cd ai-job-matching-agent
 ```
 
