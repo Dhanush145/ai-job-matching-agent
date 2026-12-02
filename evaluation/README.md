@@ -1,4 +1,4 @@
-# Phase 10 — Evaluation & Performance Testing
+# Evaluation & Performance Testing
 
 This package evaluates the existing job-matching project. It does not modify your
 backend application code or its retrieval/ranking weights.
